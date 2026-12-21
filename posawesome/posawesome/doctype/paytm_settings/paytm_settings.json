@@ -6,26 +6,13 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
-  "paytm_mid",
-  "paytm_tid",
   "merchant_key",
   "channel_id",
-  "device_id",
   "sale_request_api_url",
   "status_enquiry_api_url",
   "version"
  ],
  "fields": [
-  {
-   "fieldname": "paytm_mid",
-   "fieldtype": "Data",
-   "label": "Paytm MID"
-  },
-  {
-   "fieldname": "paytm_tid",
-   "fieldtype": "Data",
-   "label": "Paytm TID"
-  },
   {
    "fieldname": "merchant_key",
    "fieldtype": "Data",
@@ -35,11 +22,6 @@
    "fieldname": "channel_id",
    "fieldtype": "Data",
    "label": "Channel ID"
-  },
-  {
-   "fieldname": "device_id",
-   "fieldtype": "Data",
-   "label": "Device ID"
   },
   {
    "fieldname": "sale_request_api_url",

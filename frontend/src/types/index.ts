@@ -21,6 +21,9 @@ export interface POSProfile {
 	payments: PaymentMethod[];
 
 	/* POS Awesome switches */
+	paytm_mid?: string;
+	paytm_tid?: string;
+	device_id?: string;
 	posa_allow_delete?: 0 | 1;
 	posa_allow_user_to_edit_rate?: 0 | 1;
 	posa_allow_user_to_edit_additional_discount?: 0 | 1;
