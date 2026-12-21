@@ -5,6 +5,7 @@ import requests
 from datetime import datetime
 from frappe.utils import flt
 from posawesome.posawesome.overrides.paytm_checksum import generate_checksum, verify_checksum
+from posawesome.posawesome.posawesome.api.utils import check_pos_profile_access
 
 PAYTM_MODE_OF_PAYMENT = "Paytm Machine"
 
@@ -20,6 +21,30 @@ _ID_SANITIZE_RE = re.compile(r"[^A-Za-z0-9]")
 
 def get_paytm_settings():
 	return frappe.get_single("Paytm Settings")
+
+
+def get_paytm_machine(pos_profile):
+	"""Paytm machine credentials configured on the POS Profile.
+
+	Every till points at its own EDC machine, so requests are routed through
+	the machine that belongs to the POS Profile that raised them.
+	"""
+	if not pos_profile:
+		frappe.throw("POS Profile is required to identify the Paytm machine")
+
+	check_pos_profile_access(pos_profile)
+
+	machine = frappe.db.get_value(
+		"POS Profile",
+		pos_profile,
+		["paytm_mid", "paytm_tid", "device_id"],
+		as_dict=True,
+	)
+
+	if not machine or not (machine.paytm_mid and machine.paytm_tid):
+		frappe.throw(f"POS Profile {pos_profile} has no Paytm MID/TID configured")
+
+	return machine
 
 
 def generate_merchant_transaction_id(sales_invoice=None):
@@ -79,17 +104,19 @@ def get_sales_invoice_by_transaction_id(merchant_transaction_id):
 	)
 
 
-def _send_sale_request(settings, merchant_transaction_id, amount, date):
+def _send_sale_request(settings, machine, merchant_transaction_id, amount, date):
 	amount = str(int(float(amount) * 100))
 
 	body = {
-		"paytmMid": settings.paytm_mid,
-		"paytmTid": settings.paytm_tid,
+		"paytmMid": machine.paytm_mid,
+		"paytmTid": machine.paytm_tid,
 		"transactionDateTime": date,
 		"merchantTransactionId": merchant_transaction_id,
 		"merchantReferenceNo": merchant_transaction_id,
 		"transactionAmount": amount,
 	}
+	if machine.device_id:
+		body["deviceId"] = machine.device_id
 
 	checksum = generate_checksum(body, settings.merchant_key)
 	print(checksum)
@@ -160,19 +187,19 @@ def _send_sale_request(settings, merchant_transaction_id, amount, date):
 
 
 @frappe.whitelist()
-def initiate_paytm_payment(amount, sales_invoice = None):
-	
+def initiate_paytm_payment(amount, sales_invoice=None, pos_profile=None):
 	settings = get_paytm_settings()
 
 	if not sales_invoice:
 		frappe.throw("Sales invoice is required")
 
+	machine = get_paytm_machine(pos_profile)
 	merchant_transaction_id = generate_merchant_transaction_id(sales_invoice)
 	transaction_datetime = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 	_save_transaction_reference(sales_invoice, merchant_transaction_id)
 	print(settings, merchant_transaction_id, amount, transaction_datetime)
-	result = _send_sale_request(settings, merchant_transaction_id, amount, transaction_datetime)
+	result = _send_sale_request(settings, machine, merchant_transaction_id, amount, transaction_datetime)
 	print(result,"======================result")
 	result.update(
 		{
@@ -190,6 +217,7 @@ def initiate_paytm_payment(amount, sales_invoice = None):
 			merchant_transaction_id=merchant_transaction_id,
 			transaction_datetime=transaction_datetime,
 			amount=amount,
+			pos_profile=pos_profile,
 		)
 	else:
 		_finalize_paytm_payment_on_invoice(merchant_transaction_id, 0, result)
@@ -209,10 +237,10 @@ def _save_transaction_reference(sales_invoice, merchant_transaction_id):
 		)
 
 
-def _check_paytm_payment_status(settings, merchant_transaction_id, transaction_datetime):
+def _check_paytm_payment_status(settings, machine, merchant_transaction_id, transaction_datetime):
 	status_body = {
-		"paytmMid": settings.paytm_mid,
-		"paytmTid": settings.paytm_tid,
+		"paytmMid": machine.paytm_mid,
+		"paytmTid": machine.paytm_tid,
 		"transactionDateTime": transaction_datetime,
 		"merchantTransactionId": merchant_transaction_id,
 	}
@@ -301,18 +329,34 @@ def _check_paytm_payment_status(settings, merchant_transaction_id, transaction_d
 		}
 
 
-def poll_paytm_payment_status(merchant_transaction_id, transaction_datetime, amount=0):
+def poll_paytm_payment_status(merchant_transaction_id, transaction_datetime, amount=0, pos_profile=None):
 	settings = get_paytm_settings()
 	result = None
 
-	for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
-		result = _check_paytm_payment_status(settings, merchant_transaction_id, transaction_datetime)
+	try:
+		machine = get_paytm_machine(pos_profile)
+	except Exception:
+		frappe.log_error(
+			title="Paytm - poll could not resolve the POS Profile machine",
+			message=f"merchant_transaction_id={merchant_transaction_id}, pos_profile={pos_profile}",
+		)
+		result = {
+			"verified": False,
+			"status": "API_ERROR",
+			"message": "Could not resolve the Paytm machine for the POS Profile",
+		}
 
-		if result.get("status") != "PENDING":
-			break
+	if result is None:
+		for attempt in range(1, POLL_MAX_ATTEMPTS + 1):
+			result = _check_paytm_payment_status(
+				settings, machine, merchant_transaction_id, transaction_datetime
+			)
 
-		if attempt < POLL_MAX_ATTEMPTS:
-			time.sleep(POLL_INTERVAL_SECONDS)
+			if result.get("status") != "PENDING":
+				break
+
+			if attempt < POLL_MAX_ATTEMPTS:
+				time.sleep(POLL_INTERVAL_SECONDS)
 
 	if result is None:
 		result = {

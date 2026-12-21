@@ -1,15 +1,16 @@
-# Vite/TS local caches. The built bundle under posawesome/public/posawesome and the
-# by content hash, and Frappe's own `bench build` does not run vite, so a fresh
-# clone has to be servable without a Node toolchain.
-# generated www/posawesome.html are committed on purpose: they reference each other
+# Vite/TS local caches. The frontend bundle and the generated www entry
+# reference each other by content hash, so they are produced by `bench build`
+# (via posawesome.build.build_frontend) instead of being committed.
 *.egg-info
 *.pyc
 *.swp
 .DS_Store
+__pycache__/
 frontend/dist
 frontend/tsconfig.tsbuildinfo
 node_modules
 posawesome/docs/current
 posawesome/public/dist
 posawesome/public/posawesome
+posawesome/www/posawesome.html
 tags

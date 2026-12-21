@@ -319,10 +319,10 @@ export const api = {
 	syncInvoices: (batch: unknown) => call<unknown>(`${NS}.offline.sync_invoices`, { batch }, { ignoreOffline: true }),
 
 	/* Paytm EDC machine */
-	initiatePaytmPayment: (amount: number, sales_invoice?: string) =>
+	initiatePaytmPayment: (amount: number, sales_invoice?: string, pos_profile?: string) =>
 		call<Record<string, unknown>>(
 			`posawesome.posawesome.overrides.paytm_payment_integration.initiate_paytm_payment`,
-			{ amount, sales_invoice },
+			{ amount, sales_invoice, pos_profile },
 		),
 	checkPaytmPaymentStatus: (
 		merchant_transaction_id: string,
