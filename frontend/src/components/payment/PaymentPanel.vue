@@ -172,7 +172,11 @@ async function payByPaytm() {
 			invoiceName = (draft?.name as string) ?? undefined;
 		}
 
-		const initiated = (await api.initiatePaytmPayment(amount, invoiceName)) as Record<string, unknown>;
+		const initiated = (await api.initiatePaytmPayment(
+			amount,
+			invoiceName,
+			session.profile?.name,
+		)) as Record<string, unknown>;
 		if (!initiated.payment_status) {
 			throw new Error((initiated.message as string) || "Could not reach the Paytm machine.");
 		}
