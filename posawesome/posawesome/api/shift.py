@@ -187,9 +187,12 @@ def _shift_bootstrap(opening_shift):
 	profile = frappe.get_cached_doc("POS Profile", opening_shift.pos_profile)
 	company = frappe.get_cached_doc("Company", profile.company)
 
+	profile_dict = profile.as_dict()
+	profile_dict.pop("merchant_key", None)
+
 	payload = {
 		"pos_opening_shift": opening_shift.as_dict(),
-		"pos_profile": profile.as_dict(),
+		"pos_profile": profile_dict,
 		"company": company.as_dict(),
 		"stock_settings": {
 			"allow_negative_stock": cint(frappe.get_single_value("Stock Settings", "allow_negative_stock")),

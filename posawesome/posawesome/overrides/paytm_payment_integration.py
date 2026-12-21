@@ -27,7 +27,8 @@ def get_paytm_machine(pos_profile):
 	"""Paytm machine credentials configured on the POS Profile.
 
 	Every till points at its own EDC machine, so requests are routed through
-	the machine that belongs to the POS Profile that raised them.
+	the machine (and merchant key) that belong to the POS Profile that raised
+	them.
 	"""
 	if not pos_profile:
 		frappe.throw("POS Profile is required to identify the Paytm machine")
@@ -37,12 +38,15 @@ def get_paytm_machine(pos_profile):
 	machine = frappe.db.get_value(
 		"POS Profile",
 		pos_profile,
-		["paytm_mid", "paytm_tid", "device_id"],
+		["paytm_mid", "paytm_tid", "merchant_key", "device_id"],
 		as_dict=True,
 	)
 
 	if not machine or not (machine.paytm_mid and machine.paytm_tid):
 		frappe.throw(f"POS Profile {pos_profile} has no Paytm MID/TID configured")
+
+	if not machine.merchant_key:
+		frappe.throw(f"POS Profile {pos_profile} has no Paytm merchant key configured")
 
 	return machine
 
@@ -59,15 +63,13 @@ def _post_with_retry(url, payload, error_title):
 
 	for attempt in range(1, MAX_RETRIES + 1):
 		try:
-			print("payload",payload)
 			response = requests.post(
 				url,
 				json=payload,
 				headers={"Content-Type": "application/json"},
 				timeout=30,
 			)
-   
-   
+
 		except requests.RequestException as e:
 			last_exception = e
 			frappe.log_error(
@@ -118,15 +120,13 @@ def _send_sale_request(settings, machine, merchant_transaction_id, amount, date)
 	if machine.device_id:
 		body["deviceId"] = machine.device_id
 
-	checksum = generate_checksum(body, settings.merchant_key)
-	print(checksum)
-	if not verify_checksum(body, settings.merchant_key, checksum):
+	checksum = generate_checksum(body, machine.merchant_key)
+	if not verify_checksum(body, machine.merchant_key, checksum):
 		return {
 			"payment_status": False,
 			"status": "CHECKSUM_FAILED",
 			"message": "Checksum Verification Failed",
 		}
-	print(body,"=========body")
 	payload = {
 		"head": {
 			"requestTimeStamp": date,
@@ -146,7 +146,6 @@ def _send_sale_request(settings, machine, merchant_transaction_id, amount, date)
 					message=f"merchant_transaction_id={merchant_transaction_id}",
 				)
 		return {"payment_status": False, **error}
-	print(response.status_code,"=========================")
 	if response.status_code != 200:
 		return {
 			"payment_status": False,
@@ -198,9 +197,7 @@ def initiate_paytm_payment(amount, sales_invoice=None, pos_profile=None):
 	transaction_datetime = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 	_save_transaction_reference(sales_invoice, merchant_transaction_id)
-	print(settings, merchant_transaction_id, amount, transaction_datetime)
 	result = _send_sale_request(settings, machine, merchant_transaction_id, amount, transaction_datetime)
-	print(result,"======================result")
 	result.update(
 		{
 			"merchant_transaction_id": merchant_transaction_id,
@@ -244,9 +241,9 @@ def _check_paytm_payment_status(settings, machine, merchant_transaction_id, tran
 		"transactionDateTime": transaction_datetime,
 		"merchantTransactionId": merchant_transaction_id,
 	}
-	checksum = generate_checksum(status_body, settings.merchant_key)
+	checksum = generate_checksum(status_body, machine.merchant_key)
 
-	if not verify_checksum(status_body, settings.merchant_key, checksum):
+	if not verify_checksum(status_body, machine.merchant_key, checksum):
 		return {
 			"verified": False,
 			"status": "CHECKSUM_FAILED",

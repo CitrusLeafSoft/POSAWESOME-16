@@ -12,19 +12,12 @@ BLOCK_SIZE = 16
 
 
 def generate_checksum(param_dict, merchant_key, salt=None):
-	print("2. Data:", merchant_key,param_dict)
 	params_string = __get_param_string__(param_dict)
-	print(params_string,"params_string")
 	salt = salt if salt else __id_generator__(4)
-	print(salt,"salt")
 	final_string = '%s|%s' % (params_string, salt)
-	print(final_string,"final_string")
 	hasher = hashlib.sha256(final_string.encode())
-	print(hasher)
 	hash_string = hasher.hexdigest()
-	print(hash_string)
 	hash_string += salt
-	print(hash_string)
 	return __encode__(hash_string, IV, merchant_key)
 
 
@@ -105,14 +98,10 @@ def __encode__(to_encode, iv, key):
 	# Pad
 	to_encode = __pad__(to_encode)
 	# Encrypt
-	print(to_encode)
 	c = AES.new(key.encode('utf-8'), AES.MODE_CBC, iv.encode('utf-8'))
-	print(c,"c")
 	to_encode = c.encrypt(to_encode.encode('utf-8'))
 	# Encode
-	print(to_encode,"to_encode")
 	to_encode = base64.b64encode(to_encode)
-	print(to_encode)
 	return to_encode.decode("UTF-8")
 
 
