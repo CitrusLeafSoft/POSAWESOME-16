@@ -1,13 +1,18 @@
 import re
 import time
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import frappe
 import requests
-from datetime import datetime
 from frappe.utils import flt
-from posawesome.posawesome.overrides.paytm_checksum import generate_checksum, verify_checksum
+
 from posawesome.posawesome.api.utils import check_pos_profile_access
+from posawesome.posawesome.overrides.paytm_checksum import generate_checksum, verify_checksum
 
 PAYTM_MODE_OF_PAYMENT = "Paytm Machine"
+PAYTM_TIMEZONE = ZoneInfo("Asia/Kolkata")
+TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 MAX_RETRIES = 3
 RETRY_BACKOFF_SECONDS = 2
@@ -21,6 +26,11 @@ _ID_SANITIZE_RE = re.compile(r"[^A-Za-z0-9]")
 
 def get_paytm_settings():
 	return frappe.get_single("Paytm Settings")
+
+
+def _paytm_timestamp():
+	"""Current time in the timezone Paytm's clock runs on."""
+	return datetime.now(PAYTM_TIMEZONE).strftime(TIMESTAMP_FORMAT)
 
 
 def get_paytm_machine(pos_profile):
@@ -194,7 +204,7 @@ def initiate_paytm_payment(amount, sales_invoice=None, pos_profile=None):
 
 	machine = get_paytm_machine(pos_profile)
 	merchant_transaction_id = generate_merchant_transaction_id(sales_invoice)
-	transaction_datetime = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+	transaction_datetime = _paytm_timestamp()
 
 	_save_transaction_reference(sales_invoice, merchant_transaction_id)
 	result = _send_sale_request(settings, machine, merchant_transaction_id, amount, transaction_datetime)
@@ -252,7 +262,7 @@ def _check_paytm_payment_status(settings, machine, merchant_transaction_id, tran
 
 	status_payload = {
 		"head": {
-			"requestTimeStamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+			"requestTimeStamp": _paytm_timestamp(),
 			"channelId": settings.channel_id,
 			"checksum": checksum,
 			"version": settings.version,
