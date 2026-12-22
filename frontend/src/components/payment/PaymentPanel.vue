@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Tender screen. Big targets, tabular numbers, and one obvious primary action. */
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import {
 	ArrowLeft,
 	Banknote,
@@ -13,6 +13,7 @@ import {
 	Plus,
 	RotateCcw,
 	Smartphone,
+	TriangleAlert,
 	WalletCards,
 } from "lucide-vue-next";
 import { formatCurrency, formatDate, formatFloat, toNumber } from "@/lib/format";
@@ -143,6 +144,25 @@ const paytmRemaining = ref(0);
 let paytmTimer: number | undefined;
 
 /**
+ * Warn before a refresh/close while a Paytm request is open: polling lives in
+ * this page, so leaving it hides the result (the machine keeps waiting).
+ */
+const paytmUnloadGuard = (event: BeforeUnloadEvent) => {
+	event.preventDefault();
+	event.returnValue = "";
+};
+
+watch(paytmProcessing, (busy) => {
+	if (busy) {
+		window.addEventListener("beforeunload", paytmUnloadGuard);
+	} else {
+		window.removeEventListener("beforeunload", paytmUnloadGuard);
+	}
+});
+
+onUnmounted(() => window.removeEventListener("beforeunload", paytmUnloadGuard));
+
+/**
  * Fire a sale request at the Paytm EDC machine and poll the status enquiry until
  * the machine confirms the money. On success the amount is added to the Paytm
  * Machine tender row, which flows onto the Sales Invoice and back into the panel.
@@ -177,12 +197,31 @@ async function payByPaytm() {
 			invoiceName,
 			session.profile?.name,
 		)) as Record<string, unknown>;
-		if (!initiated.payment_status) {
-			throw new Error((initiated.message as string) || "Could not reach the Paytm machine.");
-		}
-		const refId = initiated.merchant_transaction_id as string;
 
-		const deadline = Date.now() + 120_000;
+		// A previous request on the same machine is still open (Paytm 0333).
+		// Only follow it when it belongs to this invoice; otherwise crediting it
+		// here would pay the wrong sale.
+		let refId: string;
+		if (initiated.status === "ALREADY_PENDING") {
+			if (!initiated.same_invoice) {
+				throw new Error(
+					`The Paytm machine already has a request open for ${
+						(initiated.invoice as string) || "another sale"
+					}. Finish or cancel it on the machine first.`,
+				);
+			}
+			refId = initiated.merchant_transaction_id as string;
+			paytmStatus.value = "A request is already open on the Paytm machine…";
+		} else if (!initiated.payment_status) {
+			throw new Error((initiated.message as string) || "Could not reach the Paytm machine.");
+		} else {
+			refId = initiated.merchant_transaction_id as string;
+		}
+
+		// The wait window is the terminal's push timeout (5 minutes by default),
+		// so the POS never gives up before the machine does.
+		const timeoutSeconds = Number(initiated.timeout_seconds ?? 300) || 300;
+		const deadline = Date.now() + (timeoutSeconds + 20) * 1000;
 		paytmRemaining.value = Math.ceil((deadline - Date.now()) / 1000);
 		if (paytmTimer !== undefined) window.clearInterval(paytmTimer);
 		paytmTimer = window.setInterval(() => {
@@ -195,7 +234,7 @@ async function payByPaytm() {
 		}, 1000);
 
 		for (; ;) {
-			await new Promise((resolve) => setTimeout(resolve, 10000));
+			await new Promise((resolve) => setTimeout(resolve, 3000));
 
 			const result = (await api.checkPaytmPaymentStatus(refId, invoiceName)) as Record<string, any>;
 
@@ -224,11 +263,10 @@ async function payByPaytm() {
 				);
 			}
 
-			if (!verified && (status === "TIMEOUT" || status === "PENDING")) {
-				paytmStatus.value =
-					"Payment is still pending. Please check the payment status before retrying.";
-
-				return;
+			if (status === "TIMEOUT") {
+				throw new Error(
+					`No Paytm payment was received within ${timeoutSeconds}s. Check the machine before retrying.`,
+				);
 			}
 
 			paytmStatus.value = "Waiting for the customer to pay…";
@@ -421,9 +459,13 @@ async function payByPaytm() {
 					</div>
 					<p v-if="paytmStatus" class="mt-1 text-[11px] text-muted">
 						{{ paytmStatus }}
-						<!-- <span v-if="paytmProcessing && paytmRemaining > 0" class="ms-1 font-semibold tnum text-accent">
-						{{ paytmRemaining }}s left
-					</span> -->
+						<span v-if="paytmProcessing && paytmRemaining > 0" class="ms-1 font-semibold tnum text-accent">
+							{{ paytmRemaining }}s left
+						</span>
+					</p>
+					<p v-if="paytmProcessing" class="mt-1 flex items-start gap-1 text-[11px] font-semibold text-warning">
+						<TriangleAlert class="mt-0.5 size-3 shrink-0" />
+						<span>Do not close or refresh this page while the Paytm payment is in progress.</span>
 					</p>
 				</div>
 
