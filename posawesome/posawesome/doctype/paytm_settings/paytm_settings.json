@@ -9,7 +9,8 @@
   "channel_id",
   "sale_request_api_url",
   "status_enquiry_api_url",
-  "version"
+  "version",
+  "payment_timeout_seconds"
  ],
  "fields": [
   {
@@ -31,6 +32,13 @@
    "fieldname": "version",
    "fieldtype": "Data",
    "label": "Version"
+  },
+  {
+   "default": "300",
+   "description": "How long the POS waits for the Paytm machine to return a result. Match this to the terminal's push timeout (5 minutes = 300). Paytm only accepts 1-60 in the request itself, so longer waits rely on the terminal's own timeout.",
+   "fieldname": "payment_timeout_seconds",
+   "fieldtype": "Int",
+   "label": "Payment Wait Timeout (seconds)"
   }
  ],
  "grid_page_length": 50,
