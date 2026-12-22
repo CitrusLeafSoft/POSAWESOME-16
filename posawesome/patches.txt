@@ -7,3 +7,4 @@ posawesome.patches.missing_fields
 posawesome.patches.missing_properties
 posawesome.patches.paytm_machine_fields
 posawesome.patches.merchant_key_pos_profile
+posawesome.patches.posa_batch_price_field
