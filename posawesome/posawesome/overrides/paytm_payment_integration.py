@@ -1,4 +1,6 @@
+import random
 import re
+import string
 import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -8,7 +10,7 @@ import requests
 from frappe.utils import flt
 
 from posawesome.posawesome.api.utils import check_pos_profile_access
-from posawesome.posawesome.overrides.paytm_checksum import generate_checksum, verify_checksum
+from posawesome.posawesome.overrides.paytm_checksum import generate_checksum
 
 PAYTM_MODE_OF_PAYMENT = "Paytm Machine"
 PAYTM_TIMEZONE = ZoneInfo("Asia/Kolkata")
@@ -22,6 +24,10 @@ POLL_MAX_ATTEMPTS = 15
 POLL_INTERVAL_SECONDS = 5
 
 _ID_SANITIZE_RE = re.compile(r"[^A-Za-z0-9]")
+
+# Paytm requires 8-32 alphanumeric characters, unique per transaction.
+MERCHANT_TXN_ID_MIN = 8
+MERCHANT_TXN_ID_MAX = 32
 
 
 def get_paytm_settings():
@@ -62,10 +68,22 @@ def get_paytm_machine(pos_profile):
 
 
 def generate_merchant_transaction_id(sales_invoice=None):
+	"""Alphanumeric, 8-32 characters, unique per transaction (Paytm requirement).
+
+	A suffix keeps two payment attempts on the same invoice from colliding,
+	which Paytm rejects with "Duplicate Order Id".
+	"""
 	if not sales_invoice:
 		frappe.throw("Sales Invoice is required to generate a merchant transaction ID")
 
-	return re.sub(r"[^A-Za-z0-9]", "", sales_invoice)
+	base = _ID_SANITIZE_RE.sub("", sales_invoice)[: MERCHANT_TXN_ID_MAX - 6]
+	suffix = "".join(random.choices(string.digits, k=6))
+	merchant_transaction_id = f"{base}{suffix}"
+
+	if len(merchant_transaction_id) < MERCHANT_TXN_ID_MIN:
+		merchant_transaction_id = merchant_transaction_id.ljust(MERCHANT_TXN_ID_MIN, "0")
+
+	return merchant_transaction_id
 
 
 def _post_with_retry(url, payload, error_title):
@@ -116,27 +134,22 @@ def get_sales_invoice_by_transaction_id(merchant_transaction_id):
 	)
 
 
-def _send_sale_request(settings, machine, merchant_transaction_id, amount, date):
-	amount = str(int(float(amount) * 100))
+def _to_paise(amount):
+	"""Paytm expects the transaction amount as an integer number of paise."""
+	return str(int(round(flt(amount) * 100)))
 
+
+def _send_sale_request(settings, machine, merchant_transaction_id, amount, date):
 	body = {
 		"paytmMid": machine.paytm_mid,
 		"paytmTid": machine.paytm_tid,
 		"transactionDateTime": date,
 		"merchantTransactionId": merchant_transaction_id,
 		"merchantReferenceNo": merchant_transaction_id,
-		"transactionAmount": amount,
+		"transactionAmount": _to_paise(amount),
 	}
-	if machine.device_id:
-		body["deviceId"] = machine.device_id
 
 	checksum = generate_checksum(body, machine.merchant_key)
-	if not verify_checksum(body, machine.merchant_key, checksum):
-		return {
-			"payment_status": False,
-			"status": "CHECKSUM_FAILED",
-			"message": "Checksum Verification Failed",
-		}
 	payload = {
 		"head": {
 			"requestTimeStamp": date,
@@ -252,13 +265,6 @@ def _check_paytm_payment_status(settings, machine, merchant_transaction_id, tran
 		"merchantTransactionId": merchant_transaction_id,
 	}
 	checksum = generate_checksum(status_body, machine.merchant_key)
-
-	if not verify_checksum(status_body, machine.merchant_key, checksum):
-		return {
-			"verified": False,
-			"status": "CHECKSUM_FAILED",
-			"message": "Status checksum verification failed",
-		}
 
 	status_payload = {
 		"head": {
@@ -434,54 +440,3 @@ def get_paytm_payment_status(sales_invoice=None, merchant_transaction_id=None):
 		"sales_invoice": sales_invoice,
 		"response": response,
 	}
- 
- 
- 
- 
-def check_refund():
-	import json
-	try:
-		paytmParams = dict()
-
-		paytmParams["body"] = {
-			"mid"          : "fOCDPB57648908808819",
-			"txnType"      : "REFUND",
-			"orderId"      : "POSINV2600139",
-			"txnId"        : "20260915011650000306664141490996621",
-			"refId"        : "REFUNDID_90085765",
-			"refundAmount" : "1180000.00",
-		}
-
-		print("1. Function started")
-		checksum = generate_checksum((paytmParams["body"]), "AnuWFy9OJLiHUxs&")
-		print("3. Checksum generated")
-		print(checksum,"==========checksum")
-		if not verify_checksum((paytmParams["body"]), "AnuWFy9OJLiHUxs&", checksum):
-			print("yes")
-			return {
-				"verified": False,
-				"status": "CHECKSUM_FAILED",
-				"message": "Status checksum verification failed",
-			}
-		print("here")
-		paytmParams["head"] = {
-			"signature"    : checksum
-		}
-
-		# post_data = json.dumps(paytmParams)
-		# url = "https://securegw.paytmpayments.com/refund/apply"
-		url = "https://securegw-stage.paytm.in/refund/apply"
-			
-		print(paytmParams)
-		response = requests.post(url, data = paytmParams, headers = {"Content-type": "application/json"})
-		print(response.json())        
-
-		print(response.status_code)
-		print(response.text)
-				
-
-	except Exception:
-		frappe.log_error(
-			title="Paytm - Refund Failed",
-			message=frappe.get_traceback(),
-		)
