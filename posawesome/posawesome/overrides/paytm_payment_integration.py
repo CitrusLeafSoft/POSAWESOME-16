@@ -5,7 +5,7 @@ import requests
 from datetime import datetime
 from frappe.utils import flt
 from posawesome.posawesome.overrides.paytm_checksum import generate_checksum, verify_checksum
-from posawesome.posawesome.posawesome.api.utils import check_pos_profile_access
+from posawesome.posawesome.api.utils import check_pos_profile_access
 
 PAYTM_MODE_OF_PAYMENT = "Paytm Machine"
 

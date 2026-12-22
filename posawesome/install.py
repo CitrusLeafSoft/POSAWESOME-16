@@ -8,6 +8,8 @@ needing the fixture file to be re-imported.
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
+from posawesome.patches.pos_profile_custom_fields import ensure_pos_profile_fields
+
 V16_CUSTOM_FIELDS = {
 	"Sales Invoice": [
 		{
@@ -92,9 +94,11 @@ V16_CUSTOM_FIELDS = {
 
 def after_install():
 	create_custom_fields(V16_CUSTOM_FIELDS, ignore_validate=True)
+	ensure_pos_profile_fields()
 	frappe.db.commit()
 
 
 def after_migrate():
 	create_custom_fields(V16_CUSTOM_FIELDS, ignore_validate=True)
+	ensure_pos_profile_fields()
 	frappe.db.commit()
